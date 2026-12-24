@@ -1,6 +1,7 @@
 package com.example.LoginSystem.Config;
 
 import com.github.benmanes.caffeine.cache.Caffeine;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.caffeine.CaffeineCacheManager;
@@ -25,12 +26,13 @@ public class CacheConfig {
     }
 
     @Bean
-    public CookieSerializer cookieSerializer() {
+    public CookieSerializer cookieSerializer(
+            @Value("${app.session.secure-cookie:false}") boolean secureCookie) {
         DefaultCookieSerializer serializer = new DefaultCookieSerializer();
         serializer.setCookieName("SESSION");
         serializer.setCookiePath("/");
         serializer.setUseHttpOnlyCookie(true);
-        serializer.setUseSecureCookie(false);
+        serializer.setUseSecureCookie(secureCookie);
         serializer.setSameSite("Lax");
         return serializer;
     }

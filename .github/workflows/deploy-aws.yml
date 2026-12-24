@@ -1,0 +1,71 @@
+name: Deploy to AWS
+
+# Started by hand from the Actions tab. First-time setup: docs/aws-setup.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # sign in to AWS with GitHub OIDC, no stored access keys
+  contents: read
+
+concurrency: deploy-aws
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+
+      - name: Read the addresses and roles from the CloudFormation stack
+        id: stack
+        run: |
+          aws cloudformation describe-stacks --stack-name statify \
+            --query 'Stacks[0].Outputs' --output json \
+            | jq -r '.[] | "\(.OutputKey)=\(.OutputValue)"' >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image
+        env:
+          IMAGE: ${{ steps.stack.outputs.RepositoryUri }}:${{ github.sha }}
+        run: |
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      - id: deploy
+        uses: aws-actions/amazon-ecs-deploy-express-service@v1
+        with:
+          service-name: statify
+          image: ${{ steps.stack.outputs.RepositoryUri }}:${{ github.sha }}
+          execution-role-arn: ${{ steps.stack.outputs.ExecutionRoleArn }}
+          infrastructure-role-arn: ${{ steps.stack.outputs.InfrastructureRoleArn }}
+          security-groups: ${{ steps.stack.outputs.AppSecurityGroupId }}
+          container-port: 8080
+          health-check-path: /actuator/health/liveness
+          cpu: '512'
+          memory: '1024'
+          min-task-count: 1
+          max-task-count: 1
+          environment-variables: |
+            [
+              {"name": "SPRING_PROFILES_ACTIVE", "value": "prod"},
+              {"name": "DB_HOST", "value": "${{ steps.stack.outputs.DatabaseHost }}"},
+              {"name": "DB_USER", "value": "${{ steps.stack.outputs.DatabaseUser }}"},
+              {"name": "SPOTIFY_REDIRECT_URI", "value": "${{ vars.SPOTIFY_REDIRECT_URI || 'https://example.com/callback' }}"}
+            ]
+          secrets: |
+            [
+              {"name": "DB_PASSWORD", "valueFrom": "${{ steps.stack.outputs.AppSecretArn }}:DB_PASSWORD::"},
+              {"name": "SPOTIFY_CLIENT_ID", "valueFrom": "${{ steps.stack.outputs.AppSecretArn }}:SPOTIFY_CLIENT_ID::"},
+              {"name": "SPOTIFY_CLIENT_SECRET", "valueFrom": "${{ steps.stack.outputs.AppSecretArn }}:SPOTIFY_CLIENT_SECRET::"},
+              {"name": "GEMINI_API_KEY", "valueFrom": "${{ steps.stack.outputs.AppSecretArn }}:GEMINI_API_KEY::"}
+            ]
+
+      - name: Show the address
+        run: echo "Statify is at ${{ steps.deploy.outputs.endpoint }}" >> "$GITHUB_STEP_SUMMARY"

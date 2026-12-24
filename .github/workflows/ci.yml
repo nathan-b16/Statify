@@ -44,9 +44,9 @@ jobs:
         run: mvn -B verify
       - name: Build the Docker image
         run: docker build -t statify .
-      - name: Start the container and check that it answers
+      - name: Start the container with the CPU and memory it gets on AWS
         run: |
-          docker run -d --name statify --network host \
+          docker run -d --name statify --network host --cpus 0.5 --memory 1g \
             -e SPRING_PROFILES_ACTIVE -e DB_HOST -e DB_USER -e DB_PASSWORD \
             -e SPOTIFY_CLIENT_ID -e SPOTIFY_CLIENT_SECRET -e SPOTIFY_REDIRECT_URI \
             statify

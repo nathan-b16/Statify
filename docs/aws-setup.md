@@ -34,6 +34,8 @@ The load balancer, the database and the running app cost money even with no visi
 
 The tables are created on the first start.
 
+The workflow ends green only after the site has answered. If it fails, the reason is in the app's log: **CloudWatch → Log groups → `/aws/ecs/default/statify-…`**.
+
 ## Turning it off
 
 1. Delete the `statify` service in **ECS → Clusters → default**. This also removes the load balancer when nothing else uses it.

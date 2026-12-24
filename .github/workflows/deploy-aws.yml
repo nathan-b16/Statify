@@ -1,0 +1,64 @@
+name: Deploy to AWS
+
+# Started by hand from the Actions tab. Needs the variables listed in docs/aws-setup.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # sign in to AWS with GitHub OIDC, no stored access keys
+  contents: read
+
+concurrency: deploy-aws
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push the image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/statify:${{ github.sha }}
+        run: |
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      - id: deploy
+        uses: aws-actions/amazon-ecs-deploy-express-service@v1
+        with:
+          service-name: statify
+          image: ${{ steps.ecr.outputs.registry }}/statify:${{ github.sha }}
+          execution-role-arn: ${{ vars.ECS_EXECUTION_ROLE_ARN }}
+          infrastructure-role-arn: ${{ vars.ECS_INFRASTRUCTURE_ROLE_ARN }}
+          container-port: 8080
+          health-check-path: /actuator/health/liveness
+          cpu: '512'
+          memory: '1024'
+          min-task-count: 1
+          max-task-count: 1
+          security-groups: ${{ vars.APP_SECURITY_GROUP_ID }}
+          environment-variables: |
+            [
+              {"name": "SPRING_PROFILES_ACTIVE", "value": "prod"},
+              {"name": "DB_HOST", "value": "${{ vars.DB_HOST }}"},
+              {"name": "DB_USER", "value": "${{ vars.DB_USER }}"},
+              {"name": "SPOTIFY_REDIRECT_URI", "value": "${{ vars.SPOTIFY_REDIRECT_URI }}"}
+            ]
+          secrets: |
+            [
+              {"name": "DB_PASSWORD", "valueFrom": "${{ vars.APP_SECRET_ARN }}:DB_PASSWORD::"},
+              {"name": "SPOTIFY_CLIENT_ID", "valueFrom": "${{ vars.APP_SECRET_ARN }}:SPOTIFY_CLIENT_ID::"},
+              {"name": "SPOTIFY_CLIENT_SECRET", "valueFrom": "${{ vars.APP_SECRET_ARN }}:SPOTIFY_CLIENT_SECRET::"},
+              {"name": "GEMINI_API_KEY", "valueFrom": "${{ vars.APP_SECRET_ARN }}:GEMINI_API_KEY::"}
+            ]
+
+      - name: Show the address
+        run: echo "Statify is at ${{ steps.deploy.outputs.endpoint }}" >> "$GITHUB_STEP_SUMMARY"

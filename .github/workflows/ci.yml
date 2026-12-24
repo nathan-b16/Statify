@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only
+          MYSQL_DATABASE: music
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pci-only"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST: 127.0.0.1
+      DB_USER: root
+      DB_PASSWORD: ci-only
+      SPOTIFY_CLIENT_ID: ci
+      SPOTIFY_CLIENT_SECRET: ci
+      SPOTIFY_REDIRECT_URI: https://example.com/callback
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build and test against MySQL
+        working-directory: LoginSystem
+        run: mvn -B verify
+      - name: Build the Docker image
+        run: docker build -t statify .
+      - name: Start the container and check that it answers
+        run: |
+          docker run -d --name statify --network host \
+            -e SPRING_PROFILES_ACTIVE -e DB_HOST -e DB_USER -e DB_PASSWORD \
+            -e SPOTIFY_CLIENT_ID -e SPOTIFY_CLIENT_SECRET -e SPOTIFY_REDIRECT_URI \
+            statify
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/actuator/health/liveness; then
+              curl -fsS -o /dev/null http://localhost:8080/
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs statify
+          exit 1

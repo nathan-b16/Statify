@@ -5,6 +5,10 @@ Parameters:
   VpcId:
     Type: AWS::EC2::VPC::Id
     Description: Choose the default VPC (172.31.0.0/16).
+  VpcCidr:
+    Type: String
+    Default: 172.31.0.0/16
+    Description: Address range of that VPC. A default VPC always uses 172.31.0.0/16.
   GitHubSubject:
     Type: String
     Default: repo:nathan-b16/Statify:ref:refs/heads/main
@@ -19,7 +23,7 @@ Conditions:
   NewGitHubProvider: !Equals [!Ref CreateGitHubProvider, "yes"]
 
 Resources:
-  # ---------- Network: only the app can reach the database ----------
+  # ---------- Network: the database can be reached only from inside this VPC ----------
   AppSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -37,6 +41,13 @@ Resources:
           ToPort: 3306
           SourceSecurityGroupId: !Ref AppSecurityGroup
           Description: MySQL from the app
+        # ECS Express Mode also gives the app a security group of its own, which does not exist
+        # before the first deploy, so the rule above alone does not let the app in.
+        - IpProtocol: tcp
+          FromPort: 3306
+          ToPort: 3306
+          CidrIp: !Ref VpcCidr
+          Description: MySQL from inside the VPC
 
   # ---------- Secrets: the database password is generated, the rest is filled in by hand ----------
   AppSecret:

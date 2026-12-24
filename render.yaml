@@ -1,6 +1,0 @@
-services:
-  - type: web
-    name: statify
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    dockerContext: .

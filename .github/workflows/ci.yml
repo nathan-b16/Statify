@@ -46,18 +46,16 @@ jobs:
         run: docker build -t statify .
       - name: Start the container with the CPU and memory it gets on AWS
         run: |
-          for cpus in 0.5 1 2; do
-            docker run -d --name "statify-$cpus" --network host --cpus "$cpus" --memory 1g \
-              -e SPRING_PROFILES_ACTIVE -e DB_HOST -e DB_USER -e DB_PASSWORD \
-              -e SPOTIFY_CLIENT_ID -e SPOTIFY_CLIENT_SECRET -e SPOTIFY_REDIRECT_URI \
-              statify
-            start=$SECONDS
-            until curl -fsS -m 5 -o /dev/null http://localhost:8080/actuator/health/liveness 2>/dev/null; do
-              if [ $((SECONDS - start)) -gt 240 ]; then docker logs "statify-$cpus" | tail -40; echo "MEASURE cpus=$cpus never answered"; exit 1; fi
-              sleep 1
-            done
-            echo "MEASURE cpus=$cpus answered after $((SECONDS - start)) seconds"
-            docker logs "statify-$cpus" 2>&1 | grep -E "Started LoginSystem" | sed "s/^/MEASURE cpus=$cpus /"
-            docker stats --no-stream --format "MEASURE cpus=$cpus memory {{.MemUsage}}" "statify-$cpus"
-            docker rm -f "statify-$cpus" >/dev/null
+          docker run -d --name statify --network host --cpus 0.5 --memory 1g \
+            -e SPRING_PROFILES_ACTIVE -e DB_HOST -e DB_USER -e DB_PASSWORD \
+            -e SPOTIFY_CLIENT_ID -e SPOTIFY_CLIENT_SECRET -e SPOTIFY_REDIRECT_URI \
+            statify
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/actuator/health/liveness; then
+              curl -fsS -o /dev/null http://localhost:8080/
+              exit 0
+            fi
+            sleep 2
           done
+          docker logs statify
+          exit 1

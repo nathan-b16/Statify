@@ -67,5 +67,24 @@ jobs:
               {"name": "GEMINI_API_KEY", "valueFrom": "${{ steps.stack.outputs.AppSecretArn }}:GEMINI_API_KEY::"}
             ]
 
-      - name: Show the address
-        run: echo "Statify is at ${{ steps.deploy.outputs.endpoint }}" >> "$GITHUB_STEP_SUMMARY"
+      # The deploy action stops waiting after 15 minutes and still ends green, so check for real.
+      - name: Make sure the site is up
+        run: |
+          for i in $(seq 1 60); do
+            read -r status reason < <(aws ecs list-service-deployments --cluster default --service statify \
+              --query 'sort_by(serviceDeployments, &createdAt)[-1].[status,statusReason]' --output text)
+            echo "Deployment: $status"
+            case "$status" in
+              SUCCESSFUL) break ;;
+              ROLLBACK*|STOP*) echo "::error::The deployment failed ($status): $reason"; exit 1 ;;
+            esac
+            sleep 15
+          done
+          account=$(aws sts get-caller-identity --query Account --output text)
+          endpoint=$(aws ecs describe-express-gateway-service \
+            --service-arn "arn:aws:ecs:$AWS_REGION:$account:service/default/statify" \
+            --query 'service.activeConfigurations[0].ingressPaths[0].endpoint' --output text)
+          url="https://${endpoint#https://}"
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 6 -o /dev/null "$url/"
+          echo "Statify is up: $url"
+          echo "Statify is up: $url" >> "$GITHUB_STEP_SUMMARY"

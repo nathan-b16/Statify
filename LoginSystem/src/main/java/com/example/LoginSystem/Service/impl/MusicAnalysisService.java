@@ -81,11 +81,13 @@ public class MusicAnalysisService {
 
         try {
             Map<String, Object> body = Map.of(
-                    "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt))))
+                    "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
+                    // The page waits for this answer, so ask for the fastest thinking level.
+                    "generationConfig", Map.of("thinkingConfig", Map.of("thinkingLevel", "low"))
             );
 
             Map response = geminiClient.post()
-                    .uri("/gemini-2.0-flash:generateContent?key=" + geminiApiKey)
+                    .uri("/gemini-3.8-flash:generateContent?key=" + geminiApiKey)
                     .bodyValue(body)
                     .retrieve()
                     .bodyToMono(Map.class)
